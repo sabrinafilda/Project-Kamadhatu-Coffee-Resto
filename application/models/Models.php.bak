@@ -1,0 +1,182 @@
+<?php
+defined('BASEPATH') OR exit('No direct script access allowed');
+
+// ============================================================
+// MODEL: Payment_model
+// ============================================================
+class Payment_model extends CI_Model {
+
+    public function create($data) {
+        $this->db->insert('payments', $data);
+        return $this->db->insert_id();
+    }
+
+    public function getByOrder($order_id) {
+        return $this->db->where('order_id', $order_id)->get('payments')->row();
+    }
+
+    public function getById($id) {
+        $this->db->select('p.*, o.customer_name, o.total as order_total, t.table_no, o.status as order_status');
+        $this->db->from('payments p');
+        $this->db->join('orders o', 'o.order_id = p.order_id');
+        $this->db->join('tables t', 't.table_id = o.table_id', 'left');
+        $this->db->where('p.payment_id', $id);
+        return $this->db->get()->row();
+    }
+
+    public function getAll($status = null) {
+        $this->db->select('p.*, o.customer_name, o.total as order_total, t.table_no');
+        $this->db->from('payments p');
+        $this->db->join('orders o', 'o.order_id = p.order_id');
+        $this->db->join('tables t', 't.table_id = o.table_id', 'left');
+        if ($status) $this->db->where('p.status', $status);
+        $this->db->order_by('p.created_at', 'DESC');
+        return $this->db->get()->result();
+    }
+
+    public function confirm($payment_id, $confirmed_by) {
+        return $this->db->where('payment_id', $payment_id)->update('payments', [
+            'status'       => 'success',
+            'confirmed_by' => $confirmed_by,
+            'paid_at'      => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    public function reject($payment_id) {
+        return $this->db->where('payment_id', $payment_id)->update('payments', ['status' => 'failed']);
+    }
+
+    public function generateVA($method) {
+        $prefix = $method === 'ewallet' ? '08' : '1234';
+        return $prefix . rand(100000000, 999999999);
+    }
+}
+
+// ============================================================
+// MODEL: User_model
+// ============================================================
+class User_model extends CI_Model {
+
+    public function getByEmail($email) {
+        return $this->db->where('email', $email)->get('users')->row();
+    }
+
+    public function getById($id) {
+        return $this->db->where('user_id', $id)->get('users')->row();
+    }
+
+    public function getAll() {
+        return $this->db->order_by('user_id')->get('users')->result();
+    }
+
+    public function create($data) {
+        $data['password'] = password_hash($data['password'], PASSWORD_BCRYPT);
+        return $this->db->insert('users', $data);
+    }
+
+    public function update($id, $data) {
+        if (!empty($data['password'])) {
+            $data['password'] = password_hash($data['password'], PASSWORD_BCRYPT);
+        } else {
+            unset($data['password']);
+        }
+        return $this->db->where('user_id', $id)->update('users', $data);
+    }
+
+    public function delete($id) {
+        return $this->db->where('user_id', $id)->delete('users');
+    }
+
+    public function verify($email, $password) {
+        $user = $this->getByEmail($email);
+        if ($user && password_verify($password, $user->password)) {
+            return $user;
+        }
+        return false;
+    }
+}
+
+// ============================================================
+// MODEL: Promo_model
+// ============================================================
+class Promo_model extends CI_Model {
+
+    public function getAll($active_only = false) {
+        if ($active_only) $this->db->where('is_active', 1);
+        return $this->db->order_by('promo_id', 'DESC')->get('promotions')->result();
+    }
+
+    public function getById($id) {
+        return $this->db->where('promo_id', $id)->get('promotions')->row();
+    }
+
+    public function create($data)      { return $this->db->insert('promotions', $data); }
+    public function update($id, $data) { return $this->db->where('promo_id', $id)->update('promotions', $data); }
+
+    public function toggle($id) {
+        $p = $this->db->where('promo_id', $id)->get('promotions')->row();
+        return $this->db->where('promo_id', $id)->update('promotions', ['is_active' => !$p->is_active]);
+    }
+}
+
+// ============================================================
+// MODEL: Table_model
+// ============================================================
+class Table_model extends CI_Model {
+
+    public function getAll() {
+        return $this->db->where('is_active', 1)->order_by('table_no')->get('tables')->result();
+    }
+
+    public function getByToken($token) {
+        return $this->db->where('qr_token', $token)->where('is_active', 1)->get('tables')->row();
+    }
+
+    public function getById($id) {
+        return $this->db->where('table_id', $id)->get('tables')->row();
+    }
+
+    public function regenerateToken($id) {
+        $token = md5('table_' . $id . '_' . time());
+        $this->db->where('table_id', $id)->update('tables', ['qr_token' => $token]);
+        return $token;
+    }
+}
+
+// ============================================================
+// MODEL: Reservation_model
+// ============================================================
+class Reservation_model extends CI_Model {
+
+    public function create($data) {
+        $this->db->insert('reservations', $data);
+        return $this->db->insert_id();
+    }
+
+    public function getAll($status = null) {
+        $this->db->select('r.*, t.table_no');
+        $this->db->from('reservations r');
+        $this->db->join('tables t', 't.table_id = r.table_id', 'left');
+        if ($status) $this->db->where('r.status', $status);
+        $this->db->order_by('r.res_date', 'DESC');
+        return $this->db->get()->result();
+    }
+
+    public function getById($id) {
+        return $this->db->where('reservation_id', $id)->get('reservations')->row();
+    }
+
+    public function updateStatus($id, $status) {
+        return $this->db->where('reservation_id', $id)->update('reservations', ['status' => $status]);
+    }
+}
+
+// ============================================================
+// MODEL: Category_model
+// ============================================================
+class Category_model extends CI_Model {
+
+    public function getAll() {
+        return $this->db->order_by('sort_order')->get('categories')->result();
+    }
+}
